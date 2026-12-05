@@ -124,7 +124,8 @@ Method for advanced usage.
 Alternatively, you can use environment variables as described in the wiki.
 The scanner will look for environment variables if no `config.ini` is present.
 
-To update to the latest release run `git pull`.
+To update your checkout and its dependencies run `git pull` followed by
+`poetry install --without test,build`.
 
 If you receive the `ModuleNotFoundError: No module named '_ctypes'`
 you may need to install `libffi-dev`.
@@ -141,21 +142,15 @@ You will find the bundled binary including the `config.ini` in the `./dist` dire
 
 ## Usage
 
-When the scanner is started it will first try to log in to your TGTG account.
-~~Similar to logging in to the TGTG app, you have to click on the link sent to you by mail.
-This won't work on your mobile phone if you have installed the TGTG app,
-so you have to check your mailbox on your PC.~~
-
-**NEW LOGIN Process!**
-
-**When logging in you receive a mail containing a Pin.
-The scanner starts a web form where you can past the Pin.
-The link to the form is printed in the console.
-With the `Port` setting you can specify a port for the webform.
-This is especially necessary in a Docker setup.**
+When the scanner starts, it first tries to log in to your TGTG account.
+On the first login, you receive an email containing a PIN.
+The scanner starts a web form where you can paste the PIN; the URL is printed in the console.
+Set `Port` (or the `PORT` environment variable) to choose a fixed port for the form.
+For Docker, publish the same port, for example `3000:3000` with `PORT=3000`.
 
 After a successful login, the scanner will send a test notification on all configured notifiers.
 If you don't receive any notifications, please check your configuration.
+If no items are found, the scanner skips the test notification and continues scanning.
 
 ### Helper functions
 
@@ -228,6 +223,16 @@ Alternatively, install all required development environment dependencies, includ
 make install
 ```
 
+The project supports Python 3.10 through 3.15 and uses Poetry 2.5.1 or newer.
+Select an interpreter with `poetry env use python3.15` if needed.
+Virtual environments are specific to their operating system and Python installation;
+recreate `.venv` when moving between a development container and the host.
+
+Apprise notifications use Apprise 2. Invalid notification URLs and failed deliveries
+are reported in the scanner log. When upgrading an existing Apprise configuration,
+check the [Apprise 2 migration notes](https://github.com/caronc/apprise/releases/tag/v2.0.0)
+for removed URL options and stricter validation.
+
 For developement and testing it is sometimes useful to trigger TGTG Magic Bag events.
 For this purpose you can run the TGTG dev API proxy server.
 The proxy redirects all requests to the official TGTG API server.
@@ -246,6 +251,10 @@ make server
 - `make lint` run pre-commit hooks including linting and code checks
 - `make executable` creates a bundled executable in `/dist`
 - `make images` builds docker images with tag `tgtg-scanner:latest` and `tgtg-scanner:latest-alpine`
+
+Telegram commands and buttons are restricted to the configured chat IDs.
+Discord commands are restricted to the configured channel. Bot tokens are managed
+through configuration and are never returned by a Discord command.
 
 ### Creating new notifiers
 

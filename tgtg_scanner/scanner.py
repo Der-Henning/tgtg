@@ -62,22 +62,20 @@ class Scanner:
     @staticmethod
     def _build_client(config: Config) -> TgtgClient:
         tgtg = config.tgtg
-        kwargs = {
-            "url": tgtg.base_url or BASE_URL,
-            "email": tgtg.username,
-            "access_token": tgtg.access_token,
-            "refresh_token": tgtg.refresh_token,
-            "cookie": normalize_cookie(tgtg.datadome),
-            "timeout": tgtg.timeout,
-            "access_token_lifetime": tgtg.access_token_lifetime,
-            "pin_port": config.port,
-            "max_polling_tries": tgtg.max_polling_tries,
-            "polling_wait_time": tgtg.polling_wait_time,
-        }
         user_agent = resolve_user_agent(tgtg.user_agent, tgtg.apk_version)
-        if user_agent:
-            kwargs["user_agent"] = user_agent
-        return TgtgClient(**kwargs)
+        return TgtgClient(
+            url=tgtg.base_url or BASE_URL,
+            email=tgtg.username,
+            access_token=tgtg.access_token,
+            refresh_token=tgtg.refresh_token,
+            cookie=normalize_cookie(tgtg.datadome),
+            timeout=tgtg.timeout,
+            access_token_lifetime=tgtg.access_token_lifetime,
+            pin_port=config.port,
+            max_polling_tries=tgtg.max_polling_tries,
+            polling_wait_time=tgtg.polling_wait_time,
+            user_agent=user_agent,
+        )
 
     @property
     def state(self) -> dict[str, Item]:
@@ -94,9 +92,9 @@ class Scanner:
             extract_datadome(self.tgtg_client),
         )
 
-    def _get_test_item(self) -> Item:
+    def _get_test_item(self) -> Item | None:
         """Returns an item for test notifications."""
-        items = sorted(self._load_favorite_items(), key=lambda x: x.items_available, reverse=True)
+        items = sorted(self._load_items(), key=lambda x: x.items_available, reverse=True)
         if items:
             return items[0]
         items = sorted(
@@ -112,18 +110,20 @@ class Scanner:
             key=lambda x: x.items_available,
             reverse=True,
         )
-        return items[0]
+        return items[0] if items else None
 
     def _load_items(self) -> list[Item]:
         """Fetch configured item IDs and account favorites as Items."""
-        items: list[Item] = []
+        items = {item.item_id: item for item in self._load_favorite_items()}
         for item_id in self.item_ids:
+            if item_id in items:
+                continue
             try:
-                items.append(self._item_from_api(self.tgtg_client.get_item(item_id)))
+                item = self._item_from_api(self.tgtg_client.get_item(item_id))
+                items[item.item_id] = item
             except TgtgAPIError as err:
                 log.error(err)
-        items.extend(self._load_favorite_items())
-        return items
+        return list(items.values())
 
     def _load_favorite_items(self) -> list[Item]:
         try:
@@ -183,7 +183,14 @@ class Scanner:
         self.notifiers.start()
         if not self.config.disable_tests and self.notifiers.notifier_count > 0:
             log.info("Sending test Notifications ...")
-            self.notifiers.send(self._get_test_item())
+            try:
+                item = self._get_test_item()
+                if item is not None:
+                    self.notifiers.send(item)
+                else:
+                    log.warning("Skipping test notifications: no items found.")
+            except TgtgAPIError as err:
+                log.warning("Skipping test notifications: %s", err)
         # start scanner
         log.info("Scanner started ...")
         running = True
@@ -216,6 +223,7 @@ class Scanner:
         """Stop scanner."""
         if self.notifiers:
             self.notifiers.stop()
+        self.metrics.stop()
 
     def get_credentials(self) -> dict:
         """Returns current tgtg credentials.

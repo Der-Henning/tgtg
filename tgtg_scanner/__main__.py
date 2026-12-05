@@ -145,6 +145,7 @@ def main():
     log = logging.getLogger("tgtg")
     log.setLevel(logging.INFO)
 
+    scanner: Scanner | None = None
     try:
         # Load config
         config = Config(args.config)
@@ -221,10 +222,10 @@ def main():
         sys.exit(1)
     except KeyboardInterrupt:
         log.info("Shutting down scanner ...")
-        scanner.stop()
         sys.exit(0)
-    except SystemExit:
-        sys.exit(1)
+    finally:
+        if scanner is not None:
+            scanner.stop()
 
 
 def _get_config_file() -> Path | None:
@@ -257,9 +258,11 @@ def _get_new_version() -> dict | None:
     try:
         res = requests.get(VERSION_URL, timeout=60)
         res.raise_for_status()
-        lastest_release = res.json()
-        if version.parse(__version__) < version.parse(lastest_release.get("tag_name")):
-            return lastest_release
+        latest_release = res.json()
+        if not isinstance(latest_release, dict) or not isinstance(latest_release.get("tag_name"), str):
+            raise ValueError("Release response did not contain a version tag")
+        if version.parse(__version__) < version.parse(latest_release["tag_name"]):
+            return latest_release
     except (RequestException, version.InvalidVersion, ValueError) as err:
         log.warning("Failed getting latest version! - %s", err)
     return None
@@ -268,10 +271,10 @@ def _get_new_version() -> dict | None:
 def _print_version_check() -> None:
     log = logging.getLogger("tgtg")
     try:
-        lastest_release = _get_new_version()
-        if lastest_release is not None:
-            log.info("New Version %s available!", version.parse(lastest_release.get("tag_name")))
-            log.info("Please visit %s", lastest_release.get("html_url"))
+        latest_release = _get_new_version()
+        if latest_release is not None:
+            log.info("New Version %s available!", version.parse(latest_release["tag_name"]))
+            log.info("Please visit %s", latest_release.get("html_url"))
             log.info("")
     except (version.InvalidVersion, ValueError) as err:
         log.warning("Failed checking for new Version! - %s", err)

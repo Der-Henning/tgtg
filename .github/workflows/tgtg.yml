@@ -9,12 +9,12 @@ jobs:
     name: Run Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-poetry-action
         with:
           without: build
       - name: Run tests
-        uses: nick-fields/retry@v2
+        uses: nick-fields/retry@v4.0.0
         with:
           timeout_minutes: 10
           max_attempts: 10

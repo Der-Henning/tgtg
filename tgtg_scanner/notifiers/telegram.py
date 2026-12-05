@@ -44,8 +44,10 @@ def _private(func):
     async def wrapper(self: Telegram, update: Update, context: CallbackContext) -> None:
         if not self._is_my_chat(update):
             log.warning(
-                f"Unauthorized access to {func.__name__} from chat id {update.message.chat.id} "
-                f"and user id {update.message.from_user.id}"
+                "Unauthorized access to %s from chat id %s and user id %s",
+                func.__name__,
+                update.effective_chat.id if update.effective_chat else None,
+                update.effective_user.id if update.effective_user else None,
             )
             return
         return await func(self, update, context)
@@ -60,10 +62,10 @@ class Telegram(Notifier):
 
     def __init__(self, config: Config, reservations: Reservations, favorites: Favorites):
         super().__init__(config, reservations, favorites)
-        self.application: Application = None
+        self.application: Application
         self.config = config
         self.enabled = config.telegram.enabled
-        self.token = config.telegram.token
+        self.token = config.telegram.token or ""
         self.body = config.telegram.body
         self.image = config.telegram.image
         self.chat_ids = config.telegram.chat_ids
@@ -256,14 +258,18 @@ class Telegram(Notifier):
                 log.error("Telegram Error: %s", err)
 
     def _is_my_chat(self, update: Update) -> bool:
-        return str(update.message.chat.id) in self.chat_ids
+        return update.effective_chat is not None and str(update.effective_chat.id) in self.chat_ids
 
     async def _get_id(self, update: Update, _) -> None:
+        if update.message is None:
+            return
         await update.message.reply_text(f"Current chat id: {update.message.chat.id}")
 
     @_private
     async def _mute(self, update: Update, context: CallbackContext) -> None:
         """Deactivates Telegram Notifications for x days."""
+        if update.message is None:
+            return
         days = int(context.args[0]) if context.args and context.args[0].isnumeric() else 1
         self.mute = datetime.datetime.now() + datetime.timedelta(days=days)
         log.info("Deactivated Telegram Notifications for %s days", days)
@@ -275,12 +281,16 @@ class Telegram(Notifier):
     @_private
     async def _unmute(self, update: Update, _) -> None:
         """Reactivate Telegram Notifications."""
+        if update.message is None:
+            return
         self.mute = None
         log.info("Reactivated Telegram Notifications")
         await update.message.reply_text("Reactivated Telegram Notifications")
 
     @_private
     async def _reserve_item_menu(self, update: Update, _) -> None:
+        if update.message is None:
+            return
         favorites = self.favorites.get_favorites()
         buttons = [
             [InlineKeyboardButton(f"{item.display_name}: {item.items_available}", callback_data=item)] for item in favorites
@@ -290,6 +300,8 @@ class Telegram(Notifier):
 
     @_private
     async def _cancel_reservations_menu(self, update: Update, _) -> None:
+        if update.message is None:
+            return
         buttons = [
             [InlineKeyboardButton(reservation.display_name, callback_data=reservation)]
             for reservation in self.reservations.reservation_query
@@ -302,6 +314,8 @@ class Telegram(Notifier):
 
     @_private
     async def _cancel_orders_menu(self, update: Update, _) -> None:
+        if update.message is None:
+            return
         self.reservations.update_active_orders()
         buttons = [
             [InlineKeyboardButton(order.display_name, callback_data=order)] for order in self.reservations.active_orders.values()
@@ -314,12 +328,16 @@ class Telegram(Notifier):
 
     @_private
     async def _cancel_all_orders(self, update: Update, _) -> None:
+        if update.message is None:
+            return
         self.reservations.cancel_all_orders()
         await update.message.reply_text("Cancelled all active Orders")
         log.debug("Cancelled all active Orders")
 
     @_private
     async def _list_favorites(self, update: Update, _) -> None:
+        if update.message is None:
+            return
         favorites = self.favorites.get_favorites()
         if not favorites:
             await update.message.reply_text("You currently don't have any favorites.")
@@ -328,6 +346,8 @@ class Telegram(Notifier):
 
     @_private
     async def _list_favorite_ids(self, update: Update, _) -> None:
+        if update.message is None:
+            return
         favorites = self.favorites.get_favorites()
         if not favorites:
             await update.message.reply_text("You currently don't have any favorites.")
@@ -336,6 +356,8 @@ class Telegram(Notifier):
 
     @_private
     async def _add_favorites(self, update: Update, context: CallbackContext) -> None:
+        if update.message is None:
+            return
         if not context.args:
             await update.message.reply_text(
                 "Please supply item ids in one of the following ways: "
@@ -359,6 +381,8 @@ class Telegram(Notifier):
 
     @_private
     async def _remove_favorites(self, update: Update, context: CallbackContext) -> None:
+        if update.message is None:
+            return
         if not context.args:
             await update.message.reply_text(
                 "Please supply item ids in one of the following ways: "
@@ -382,6 +406,8 @@ class Telegram(Notifier):
 
     @_private
     async def _url_handler(self, update: Update, context: CallbackContext) -> None:
+        if update.message is None or not context.matches:
+            return
         item_id = context.matches[0].group(1)
         item_favorite = self.favorites.is_item_favorite(item_id)
         item = self.favorites.get_item_by_id(item_id)
@@ -430,7 +456,10 @@ class Telegram(Notifier):
                 ),
             )
 
+    @_private
     async def _callback_query_handler(self, update: Update, _) -> None:
+        if update.callback_query is None:
+            return
         data = update.callback_query.data
         if isinstance(data, Item):
             self.reservations.reserve(data.item_id, data.display_name)
@@ -460,7 +489,7 @@ class Telegram(Notifier):
             else:
                 await update.callback_query.delete_message()
 
-    async def _error(self, update: Update, context: CallbackContext) -> None:
+    async def _error(self, update: object, context: CallbackContext) -> None:
         """Log Errors caused by Updates."""
         log.warning('Update "%s" caused error "%s"', update, context.error)
 
@@ -483,8 +512,8 @@ class Telegram(Notifier):
                     if update.message.text.isdecimal() and int(update.message.text) == code:
                         log.warning(
                             "Received code from %s %s on chat id %s",
-                            update.message.from_user.first_name,
-                            update.message.from_user.last_name,
+                            update.message.from_user.first_name if update.message.from_user else None,
+                            update.message.from_user.last_name if update.message.from_user else None,
                             update.message.chat_id,
                         )
                         self.chat_ids = [str(update.message.chat_id)]

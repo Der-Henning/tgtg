@@ -28,8 +28,8 @@ jobs:
             file: ./docker/Dockerfile.alpine
             context: ./
     steps:
-      - uses: actions/checkout@v6
-      - uses: docker/metadata-action@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/metadata-action@v6.2.0
         id: meta
         with:
           images: ${{ secrets.DOCKER_USERNAME }}/${{ secrets.DOCKER_REPOSITORY }}
@@ -40,15 +40,15 @@ jobs:
             type=semver,pattern=v{{version}}
             type=semver,pattern=v{{major}}.{{minor}}
             type=semver,pattern=v{{major}}
-      - uses: docker/login-action@v2
+      - uses: docker/login-action@v4.8.0
         if: github.event_name == 'push'
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4.4.0
+      - uses: docker/setup-buildx-action@v4.4.1
         id: buildx
-      - uses: docker/build-push-action@v5
+      - uses: docker/build-push-action@v7.4.0
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
@@ -75,7 +75,7 @@ jobs:
             MINOR_VERSION
           input-files: |
             ./docker/DOCKER_README.md
-      - uses: peter-evans/dockerhub-description@v4
+      - uses: peter-evans/dockerhub-description@v5.0.0
         if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
@@ -87,6 +87,8 @@ jobs:
   releases:
     name: Build Release Files
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     strategy:
       fail-fast: ${{ github.event_name == 'push' }}
       matrix:
@@ -100,11 +102,11 @@ jobs:
           - os: macos-15-intel
             tag: macos-intel
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-poetry-action
         with:
           without: test
-          python-version: "3.13"
+          python-version: "3.15"
       - name: Run PyInstaller (linux/macos)
         if: matrix.tag != 'win'
         run: |
@@ -132,12 +134,12 @@ jobs:
         if: matrix.tag == 'win'
         run: Compress-Archive ./dist/scanner/* ./${{ steps.filename.outputs.FILENAME }}
       - name: Upload archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: releases-${{ matrix.tag }}-${{ github.sha }}
           path: ./${{ steps.filename.outputs.FILENAME }}
       - name: Add archive to release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3.0.5
         if: github.ref_type == 'tag'
         with:
           files: ./${{ steps.filename.outputs.FILENAME }}

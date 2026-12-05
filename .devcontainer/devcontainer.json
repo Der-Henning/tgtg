@@ -1,18 +1,16 @@
 // For format details, see https://aka.ms/devcontainer.json. For config options, see the README at:
-// https://github.com/microsoft/vscode-dev-containers/tree/v0.209.6/containers/python-3
+// https://github.com/devcontainers/images/tree/main/src/python
 {
 	"name": "TGTG",
 	"build": {
 		"dockerfile": "Dockerfile",
 		"context": "..",
 		"args": {
-			// Update 'VARIANT' to pick a Python version: 3, 3.10, 3.9, 3.8, 3.7, 3.6
-			// Append -bullseye or -buster to pin to an OS version.
-			// Use -bullseye variants on local on arm64/Apple Silicon.
-			"VARIANT": "3.11",
+			// Select a Python version supported by the project.
+			"VARIANT": "3.15",
 			// Options
 			// "NODE_VERSION": "lts/*",
-			"POETRY_VERSION": "2.2.1"
+			"POETRY_VERSION": "2.5.2"
 		}
 	},
 	// Set *default* container specific settings.json values on container create.

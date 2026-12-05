@@ -1,55 +1,56 @@
 name: Poetry Setup Action
+description: Set up Python, Poetry, dependency exports, and the project environment
 
 inputs:
   poetry-version:
+    description: Poetry version to install
     required: false
-    type: string
-    default: 2.2.1
+    default: "2.5.2"
   python-version:
+    description: Python version to install
     required: false
-    type: string
-    default: 3.11
+    default: "3.15"
   install-dependencies:
+    description: Whether to install project dependencies
     required: false
-    type: boolean
-    default: true
+    default: "true"
   without:
+    description: Dependency groups to exclude
     required: false
-    type: string
 
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v6
+    - uses: actions/setup-python@v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
     - if: ${{ inputs.poetry-version != 'latest' }}
       shell: bash
-      run: python -m pip install --upgrade pip setuptools wheel poetry==${{ inputs.poetry-version }}
+      run: python -m pip install --upgrade pip setuptools wheel poetry==${{ inputs.poetry-version }} poetry-plugin-export==1.10.2
     - if: ${{ inputs.poetry-version == 'latest' }}
       shell: bash
-      run: python -m pip install --upgrade pip setuptools wheel poetry
+      run: python -m pip install --upgrade pip setuptools wheel poetry poetry-plugin-export==1.10.2
     - name: Configure Poetry
       shell: bash
       run: |
         poetry config virtualenvs.create true
         poetry config virtualenvs.in-project true
         poetry config installer.max-workers 1
-    - uses: actions/cache@v4
-      if: inputs.without != '' && inputs.install-dependencies && runner.os != 'macOS'
+    - uses: actions/cache@v6.1.0
+      if: inputs.without != '' && inputs.install-dependencies == 'true' && runner.os != 'macOS'
       with:
         path: ./.venv
         key: venv-without-${{ inputs.without }}-poetry-${{ inputs.poetry-version }}-python-${{ inputs.python-version }}-${{ hashFiles('poetry.lock') }}-${{ runner.os }}-${{ runner.arch }}
-    - uses: actions/cache@v4
-      if: inputs.without == '' && inputs.install-dependencies && runner.os != 'macOS'
+    - uses: actions/cache@v6.1.0
+      if: inputs.without == '' && inputs.install-dependencies == 'true' && runner.os != 'macOS'
       with:
         path: ./.venv
         key: venv-poetry-${{ inputs.poetry-version }}-python-${{ inputs.python-version }}-${{ hashFiles('poetry.lock') }}-${{ runner.os }}-${{ runner.arch }}
     - name: Install dependencies
-      if: inputs.without != '' && inputs.install-dependencies
+      if: inputs.without != '' && inputs.install-dependencies == 'true'
       shell: bash
       run: poetry install --no-interaction --without ${{ inputs.without }}
     - name: Install dependencies
-      if: inputs.without == '' && inputs.install-dependencies
+      if: inputs.without == '' && inputs.install-dependencies == 'true'
       shell: bash
       run: poetry install --no-interaction

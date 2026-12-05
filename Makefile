@@ -6,7 +6,7 @@ install:
 	poetry run pre-commit install --install-hooks
 
 server:
-	poetry run tgtg_server
+	poetry run python tests/tgtg_server.py
 
 start:
 	poetry run scanner -d --base_url http://localhost:8080

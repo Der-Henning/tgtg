@@ -17,7 +17,7 @@ jobs:
     name: Update requirements.txt and lock file
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7.0.1
         with:
           token: ${{ secrets.REPO_ACCESS_TOKEN }}
       - uses: ./.github/actions/setup-poetry-action
@@ -25,9 +25,9 @@ jobs:
           install-dependencies: false
       - name: Update dependencies
         run: |
-          poetry lock --no-update
+          poetry lock
           poetry export -f requirements.txt --output requirements.txt --without-hashes
-      - uses: stefanzweifel/git-auto-commit-action@v5
+      - uses: stefanzweifel/git-auto-commit-action@v7.2.1
         with:
           commit_message: Update requirements.txt
           branch: ${{ github.head_ref }}

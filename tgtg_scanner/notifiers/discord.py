@@ -22,7 +22,7 @@ class Discord(Notifier):
     def __init__(self, config: Config, reservations: Reservations, favorites: Favorites):
         super().__init__(config, reservations, favorites)
         self.enabled = config.discord.enabled
-        self.prefix = config.discord.prefix
+        self.prefix = config.discord.prefix or "!"
         self.token = config.discord.token
         self.channel = config.discord.channel
         self.body = config.discord.body
@@ -115,6 +115,10 @@ class Discord(Notifier):
             await self.bot.close()
 
     def _setup_commands(self):
+        @self.bot.check
+        async def _configured_channel(ctx):
+            return ctx.channel.id == self.channel
+
         @self.bot.command(name="mute")
         async def _mute(ctx, *args):
             """Deactivates Discord Notifications for x days."""
@@ -198,11 +202,6 @@ class Discord(Notifier):
             self.favorites.remove_favorite(item_ids)
             await ctx.send(f"Removed the following item ids from favorites: {' '.join(item_ids)}")
             log.debug('Removed the following item ids from favorites: "%s"', item_ids)
-
-        @self.bot.command(name="gettoken")
-        async def _get_token(ctx):
-            """Display token used to login (without needing to manually check in config.ini)."""
-            await ctx.send(f"Token in use: {self.token}")
 
         @self.bot.command(name="getinfo")
         async def _get_info(ctx):

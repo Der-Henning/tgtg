@@ -7,6 +7,7 @@ import pytest
 import responses
 from pytest_mock.plugin import MockerFixture
 
+from tgtg_scanner.errors import AppriseConfigurationError
 from tgtg_scanner.models import Config, Cron, Favorites, Item, Reservations
 from tgtg_scanner.notifiers.apprise import Apprise
 from tgtg_scanner.notifiers.console import Console
@@ -53,6 +54,7 @@ def test_webhook_json(test_item: Item, reservations: Reservations, favorites: Fa
     webhook.stop()
 
     request = responses.calls[0].request
+    assert isinstance(request.body, (str, bytes))
     body = json.loads(request.body)
 
     assert request.headers.get("Accept") == "json"
@@ -90,6 +92,7 @@ def test_webhook_text(test_item: Item, reservations: Reservations, favorites: Fa
 
     assert request.headers.get("Accept") == "json"
     assert request.headers.get("Content-Type") == "text/plain"
+    assert isinstance(request.body, bytes)
     assert request.body.decode("utf-8") == (
         f"{test_item.items_available} panier(s) disponible(s) à {test_item.price} € \n"
         f"À récupérer {test_item.pickupdate}\nhttps://toogoodtogo.com/item/{test_item.item_id}"
@@ -121,6 +124,7 @@ def test_ifttt(test_item: Item, reservations: Reservations, favorites: Favorites
     ifttt.stop()
 
     request = responses.calls[0].request
+    assert isinstance(request.body, (str, bytes))
     body = json.loads(request.body)
 
     assert request.headers.get("Content-Type") == "application/json"
@@ -154,11 +158,15 @@ def test_ntfy(test_item: Item, reservations: Reservations, favorites: Favorites)
     request = responses.calls[0].request
 
     assert request.url == (f"{config.ntfy.server}/{config.ntfy.topic}")
-    assert request.headers.get("X-Message").decode("utf-8") == (
+    message = request.headers.get("X-Message")
+    title = request.headers.get("X-Title")
+    assert isinstance(message, bytes)
+    assert isinstance(title, bytes)
+    assert message.decode("utf-8") == (
         f"{test_item.display_name} - New Amount: {test_item.items_available} - "
         f"https://share.toogoodtogo.com/item/{test_item.item_id}"
     )
-    assert request.headers.get("X-Title").decode("utf-8") == (f"New Items - {test_item.display_name}")
+    assert title.decode("utf-8") == (f"New Items - {test_item.display_name}")
 
 
 @responses.activate
@@ -177,6 +185,7 @@ def test_apprise(test_item: Item, reservations: Reservations, favorites: Favorit
     apprise.stop()
 
     request = responses.calls[0].request
+    assert isinstance(request.body, (str, bytes))
     body = json.loads(request.body)
 
     assert request.url == "https://ntfy.sh/"
@@ -185,6 +194,28 @@ def test_apprise(test_item: Item, reservations: Reservations, favorites: Favorit
         f"{test_item.display_name} - New Amount: {test_item.items_available} - "
         f"https://share.toogoodtogo.com/item/{test_item.item_id}"
     )
+
+
+@responses.activate
+def test_apprise_reports_failed_delivery(test_item: Item, reservations: Reservations, favorites: Favorites):
+    config = Config()
+    config.apprise.enabled = True
+    config.apprise.url = "ntfy://tgtg_test"
+    responses.add(responses.POST, "https://ntfy.sh/", status=400)
+    notifier = Apprise(config, reservations, favorites)
+
+    with pytest.raises(RuntimeError, match="delivery failed"):
+        notifier._send(test_item)
+
+
+def test_apprise_rejects_invalid_url(test_item: Item, reservations: Reservations, favorites: Favorites):
+    config = Config()
+    config.apprise.enabled = True
+    config.apprise.url = "unknown-service://invalid"
+    notifier = Apprise(config, reservations, favorites)
+
+    with pytest.raises(AppriseConfigurationError, match="Invalid Apprise notification URL"):
+        notifier._send(test_item)
 
 
 def test_console(

@@ -2,15 +2,23 @@
 
 ### Cause
 
-If you see this error you where blocked from using the TGTG API.
-It is usually caused by a too high request rate.
+HTTP 403 means the API or its bot protection rejected the request.
+An outdated Android user agent or a stale DataDome cookie can cause this even
+when the account credentials are valid. A high request rate can also cause it.
 Since tools like this scanner violate the terms and conditions of TGTG
 they try to detect the corresponding request patterns and block them.
-These bans are usually temporary.
+An HTTP 403 alone does not establish that the account or IP is banned.
 
 ### Possible Solutions
 
 1. Make sure you are using the latest version of the tgtg-scanner.
+   The scanner uses the discovered app version with a current Android device profile,
+   keeps DataDome cookies in the session cookie jar, and uses replacement cookies
+   on the upstream client's single retry. Older clients could keep sending a stale
+   explicit Cookie header instead.
+   See the [upstream user-agent discussion](https://github.com/ahivert/tgtg-python/issues/396).
+   If you configured `UserAgent` / `TGTG_USER_AGENT`, check that override as well;
+   an explicit override takes precedence over the scanner's default.
 2. Increase the sleepTime (`config.ini`) or `SLEEP_TIME` (environment variable) between API requests.
 3. Make sure you don't run multiple instances of the tgtg-scanner at the same time.
 4. Try using a different IP. Most ISP provide a new IP when you reconnect your internet connection.

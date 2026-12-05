@@ -1,7 +1,7 @@
 """Too Good To Go client for the scanner.
 
-Thin subclass of the official ``tgtg`` package with only scanner-specific behavior:
-browser PIN login (Docker) and paginated favorites.
+Thin subclass of the upstream ``tgtg`` package with scanner-specific behavior:
+browser PIN login (Docker), paginated favorites, and session compatibility fixes.
 """
 
 from __future__ import annotations
@@ -11,8 +11,10 @@ import contextlib
 import logging
 import re
 from collections.abc import Iterator
+from urllib.parse import urlsplit
 
 import tgtg
+from requests import Response
 from tgtg import BASE_URL
 from tgtg import TgtgClient as _UpstreamTgtgClient
 
@@ -21,6 +23,7 @@ from tgtg_scanner.pin_prompt import prompt_via_browser
 log = logging.getLogger("tgtg")
 
 _DATADOME_RE = re.compile(r"datadome=([^;]+)", re.IGNORECASE)
+_USER_AGENT_TEMPLATE = "TGTG/{version} Dalvik/2.1.0 (Linux; U; Android 17; Pixel 8 Pro Build/CP2A.260705.006)"
 
 
 def normalize_cookie(value: str | None) -> str | None:
@@ -30,7 +33,7 @@ def normalize_cookie(value: str | None) -> str | None:
     value = value.strip()
     if not value:
         return None
-    if "=" in value:
+    if "=" in value.rstrip("="):
         return value
     return f"datadome={value}"
 
@@ -55,7 +58,7 @@ def resolve_user_agent(user_agent: str | None = None, apk_version: str | None = 
         return user_agent
     if apk_version:
         # Minimal override when only APK version is configured
-        return f"TGTG/{apk_version} Dalvik/2.1.0 (Linux; U; Android 12; SM-G920V Build/MMB29K)"
+        return _USER_AGENT_TEMPLATE.format(version=apk_version)
     return None
 
 
@@ -70,7 +73,7 @@ def _patched_input(value: str) -> Iterator[None]:
 
 
 class TgtgClient(_UpstreamTgtgClient):
-    """Official tgtg client + browser PIN login + full favorites pagination."""
+    """Upstream client with browser login and scanner compatibility fixes."""
 
     def __init__(
         self,
@@ -88,6 +91,39 @@ class TgtgClient(_UpstreamTgtgClient):
         if kwargs.get("url") and kwargs["url"] != BASE_URL:
             log.warning("Using custom tgtg base url: %s", kwargs["url"])
         super().__init__(*args, **kwargs)
+        version_match = re.match(r"TGTG/(\S+)", self.user_agent)
+        if version_match:
+            self.version = version_match.group(1)
+        # An explicit Cookie header overrides requests' cookie jar, including
+        # replacement cookies fetched by upstream after a 403 response.
+        cookie = normalize_cookie(self.cookie)
+        if cookie:
+            match = _DATADOME_RE.search(cookie)
+            if match:
+                self.session.cookies.set("datadome", match.group(1), domain=urlsplit(self.base_url).hostname or "", path="/")
+
+    @property
+    def _headers(self) -> dict:
+        headers = super()._headers
+        headers.pop("Cookie", None)
+        return headers
+
+    def _get_user_agent(self) -> str:
+        # Keep upstream's app-version discovery, but avoid its rejected legacy
+        # Android 9/10/12 device profiles (upstream issue #396).
+        super()._get_user_agent()
+        return _USER_AGENT_TEMPLATE.format(version=self.version)
+
+    def _post(self, url: str, **kwargs) -> Response:
+        response = super()._post(url, **kwargs)
+        # A host-only config cookie and a server-issued Domain cookie can both
+        # match the API host. Keep only the cookie issued by the latest response.
+        for cookie in response.cookies:
+            if cookie.name == "datadome":
+                for stored in list(self.session.cookies):
+                    if stored.name == "datadome" and (stored.domain, stored.path) != (cookie.domain, cookie.path):
+                        self.session.cookies.clear(stored.domain, stored.path, stored.name)
+        return response
 
     def login(self) -> None:
         try:

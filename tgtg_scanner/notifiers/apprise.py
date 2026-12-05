@@ -42,14 +42,17 @@ class Apprise(Notifier):
             title = item.unmask(self.title)
             body = item.unmask(self.body)
 
-            log.debug("Apprise url: %s", url)
             log.debug("Apprise title: %s", title)
             log.debug("Apprise body: %s", body)
 
             apobj = apprise.Apprise()
-            apobj.add(url)
-            apobj.notify(title=title, body=body)
-            apobj.clear()
+            try:
+                if not apobj.add(url):
+                    raise AppriseConfigurationError("Invalid Apprise notification URL")
+                if not apobj.notify(title=title, body=body):
+                    raise RuntimeError("Apprise notification delivery failed")
+            finally:
+                apobj.clear()
 
     def __repr__(self) -> str:
-        return f"Apprise: {self.url}"
+        return "Apprise"

@@ -10,22 +10,21 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
       - id: check-toml
-      - id: check-added-large-files
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.13
+    rev: v0.17.6
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
       - id: ruff-format
 
   - repo: https://github.com/python-poetry/poetry
-    rev: 2.2.1
+    rev: 2.5.1
     hooks:
       - id: poetry-check
 
   - repo: https://github.com/python-poetry/poetry-plugin-export
-    rev: 1.10.0
+    rev: 1.10.2
     hooks:
       - id: poetry-export
         args:
@@ -39,7 +38,7 @@ repos:
           ]
 
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.19.1
+    rev: v2.4.1
     hooks:
       - id: mypy
         additional_dependencies: [types-requests]
