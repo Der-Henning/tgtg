@@ -24,6 +24,7 @@ log = logging.getLogger("tgtg")
 
 _DATADOME_RE = re.compile(r"datadome=([^;]+)", re.IGNORECASE)
 _USER_AGENT_TEMPLATE = "TGTG/{version} Dalvik/2.1.0 (Linux; U; Android 17; Pixel 8 Pro Build/CP2A.260705.006)"
+API_ITEM_ENDPOINT = "item/v9/"
 
 
 def normalize_cookie(value: str | None) -> str | None:
@@ -114,6 +115,19 @@ class TgtgClient(_UpstreamTgtgClient):
         super()._get_user_agent()
         return _USER_AGENT_TEMPLATE.format(version=self.version)
 
+    def _get_url(self, path: str) -> str:
+        """Upgrade upstream tgtg 0.19.0's rejected ``item/v8/`` endpoint to ``item/v9/``.
+
+        @intent Ensure ``get_items()`` and ``get_item()`` hit ``item/v9/`` while keeping Python 3.10 support.
+        @tradeoff Avoids bumping ``tgtg`` to ``>=0.20.0`` (which requires Python >=3.11) while
+            ``tgtg==0.19.0`` still sends ``item/v8/`` (which returns HTTP 403 DataDome captcha).
+        @invariant Rewrites only exact ``"item/v8/"``; becomes a no-op once upstream adopts ``item/v9/``+.
+        @side-effect None (pure URL normalization).
+        """
+        if path == "item/v8/":
+            path = API_ITEM_ENDPOINT
+        return super()._get_url(path)
+
     def _post(self, url: str, **kwargs) -> Response:
         response = super()._post(url, **kwargs)
         # A host-only config cookie and a server-issued Domain cookie can both
@@ -140,12 +154,26 @@ class TgtgClient(_UpstreamTgtgClient):
             super().start_polling(polling_id)
 
     def get_favorites(self, **kwargs) -> list[dict]:
-        """Fetch all favorites via upstream paging (page_size 100)."""
+        """Fetch all account favorites via paginated ``get_items(favorites_only=True)``.
+
+        @intent Return the complete favorites list for scanning, Telegram/Discord commands, and bulk actions.
+        @tradeoff Uses ``item/v9/`` via ``get_items(favorites_only=True)`` instead of upstream
+            ``super().get_favorites()`` (``discover/v1/bucket``), because the bucket carousel endpoint
+            omits out-of-sales-window favorites and ignores ``paging``.
+        @invariant Always enforces ``favorites_only=True``, a positive integer ``page_size``, and
+            1-indexed pagination starting at page 1; stops when a page returns fewer than ``page_size`` items.
+        @side-effect Performs authenticated POST requests (and login/token refresh if needed) via ``self.get_items``.
+        """
         items: list[dict] = []
-        page = 0
-        page_size = 100
+        # item/v9/ uses 1-indexed pages (unlike discover/v1/bucket's 0-indexed paging).
+        page = 1
+        page_size = kwargs.pop("page_size", 100)
+        if isinstance(page_size, bool) or not isinstance(page_size, int) or page_size < 1:
+            raise ValueError(f"page_size must be a positive integer, got {page_size!r}")
+        kwargs.pop("page", None)
+        kwargs.pop("favorites_only", None)
         while True:
-            batch = super().get_favorites(page=page, page_size=page_size, **kwargs)
+            batch = self.get_items(favorites_only=True, page=page, page_size=page_size, **kwargs)
             items.extend(batch)
             if len(batch) < page_size:
                 break

@@ -12,8 +12,14 @@ import responses
 import tgtg
 from pytest_mock.plugin import MockerFixture
 
-from tgtg_scanner.models import Config
-from tgtg_scanner.tgtg_client import TgtgClient, extract_datadome, normalize_cookie, resolve_user_agent
+from tgtg_scanner.models import Config, Item
+from tgtg_scanner.tgtg_client import (
+    API_ITEM_ENDPOINT,
+    TgtgClient,
+    extract_datadome,
+    normalize_cookie,
+    resolve_user_agent,
+)
 
 BASE_URL = tgtg.BASE_URL
 
@@ -81,8 +87,8 @@ def test_refresh_rotates_cookie_without_sending_set_cookie_attributes():
     )
     responses.add(
         responses.POST,
-        urljoin(BASE_URL, tgtg.API_BUCKET_ENDPOINT),
-        json={"mobile_bucket": {"items": []}},
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": []},
     )
     client = TgtgClient(
         email="test@example.com",
@@ -170,19 +176,39 @@ def test_login_with_tokens_and_datadome():
     assert extract_datadome(client)
 
 
+def test_get_url_upgrades_item_v8_to_v9_and_passes_other_paths():
+    client = TgtgClient(user_agent="TGTG/test")
+
+    assert client._get_url("item/v8/") == urljoin(BASE_URL, "item/v9/")
+    assert client._get_url("item/v9/") == urljoin(BASE_URL, "item/v9/")
+    assert client._get_url("order/v8/active") == urljoin(BASE_URL, "order/v8/active")
+
+
+@pytest.mark.parametrize("bad_page_size", [0, -1, True, False, None, "10"])
+def test_get_favorites_rejects_invalid_page_size(bad_page_size: Any):
+    client = TgtgClient(
+        email="test@example.com",
+        access_token="at",
+        refresh_token="rt",
+        cookie=normalize_cookie("dd"),
+        user_agent="TGTG/test",
+    )
+    with pytest.raises(ValueError, match="page_size"):
+        client.get_favorites(page_size=bad_page_size)
+
+
 @responses.activate
 def test_get_favorites_loads_all_pages(tgtg_item: dict):
-    _datadome_sdk()
     responses.add(
         responses.POST,
-        urljoin(BASE_URL, tgtg.API_BUCKET_ENDPOINT),
-        json={"mobile_bucket": {"items": [tgtg_item] * 100}},
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": [tgtg_item] * 100},
         status=200,
     )
     responses.add(
         responses.POST,
-        urljoin(BASE_URL, tgtg.API_BUCKET_ENDPOINT),
-        json={"mobile_bucket": {"items": [tgtg_item] * 2}},
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": [tgtg_item] * 2},
         status=200,
     )
     client = TgtgClient(
@@ -197,11 +223,135 @@ def test_get_favorites_loads_all_pages(tgtg_item: dict):
     assert len(favorites) == 102
     bodies = []
     for call in responses.calls:
-        if call.request.url and tgtg.API_BUCKET_ENDPOINT in call.request.url:
+        if call.request.url and API_ITEM_ENDPOINT in call.request.url:
             assert isinstance(call.request.body, (str, bytes))
             bodies.append(json.loads(call.request.body))
-    assert bodies[0]["paging"] == {"page": 0, "size": 100}
-    assert bodies[1]["paging"] == {"page": 1, "size": 100}
+    assert len(bodies) == 2
+    assert bodies[0]["favorites_only"] is True
+    assert bodies[0]["page"] == 1
+    assert bodies[0]["page_size"] == 100
+    assert bodies[1]["favorites_only"] is True
+    assert bodies[1]["page"] == 2
+    assert bodies[1]["page_size"] == 100
+
+
+@responses.activate
+def test_get_favorites_forwards_kwargs_and_enforces_favorites_only(tgtg_item: dict):
+    responses.add(
+        responses.POST,
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": [tgtg_item]},
+        status=200,
+    )
+    client = TgtgClient(
+        email="test@example.com",
+        access_token="at",
+        refresh_token="rt",
+        cookie=normalize_cookie("dd"),
+        user_agent="TGTG/test",
+    )
+    client.login = lambda: None  # type: ignore[method-assign]
+    favorites = client.get_favorites(radius=50, favorites_only=False, page=99, page_size=25)
+    assert len(favorites) == 1
+    item_calls = [c for c in responses.calls if c.request.url and API_ITEM_ENDPOINT in c.request.url]
+    assert len(item_calls) == 1
+    assert isinstance(item_calls[0].request.body, (str, bytes))
+    body = json.loads(item_calls[0].request.body)
+    assert body["favorites_only"] is True
+    assert body["page"] == 1
+    assert body["page_size"] == 25
+    assert body["radius"] == 50
+
+
+@responses.activate
+def test_get_favorites_handles_exact_page_boundary_and_empty_result(tgtg_item: dict):
+    responses.add(
+        responses.POST,
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": [tgtg_item] * 100},
+        status=200,
+    )
+    responses.add(
+        responses.POST,
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": []},
+        status=200,
+    )
+    responses.add(
+        responses.POST,
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": []},
+        status=200,
+    )
+    client = TgtgClient(
+        email="test@example.com",
+        access_token="at",
+        refresh_token="rt",
+        cookie=normalize_cookie("dd"),
+        user_agent="TGTG/test",
+    )
+    client.login = lambda: None  # type: ignore[method-assign]
+
+    boundary_favorites = client.get_favorites()
+    assert len(boundary_favorites) == 100
+    assert len([c for c in responses.calls if c.request.url and API_ITEM_ENDPOINT in c.request.url]) == 2
+
+    empty_favorites = client.get_favorites()
+    assert empty_favorites == []
+    assert len([c for c in responses.calls if c.request.url and API_ITEM_ENDPOINT in c.request.url]) == 3
+
+
+@responses.activate
+def test_get_favorites_handles_out_of_sales_window_item_payload(tgtg_item: dict):
+    out_of_window = {k: v for k, v in tgtg_item.items() if k not in {"pickup_interval", "purchase_end"}}
+    out_of_window["item"] = {
+        k: v for k, v in tgtg_item["item"].items() if k not in {"collection_info", "food_handling_instructions"}
+    }
+    out_of_window["items_available"] = 0
+    out_of_window["item_card"] = {}
+    responses.add(
+        responses.POST,
+        urljoin(BASE_URL, API_ITEM_ENDPOINT),
+        json={"items": [out_of_window]},
+        status=200,
+    )
+    client = TgtgClient(
+        email="test@example.com",
+        access_token="at",
+        refresh_token="rt",
+        cookie=normalize_cookie("dd"),
+        user_agent="TGTG/test",
+    )
+    client.login = lambda: None  # type: ignore[method-assign]
+
+    favorites = client.get_favorites()
+    assert len(favorites) == 1
+    item = Item(favorites[0])
+    assert item.item_id == tgtg_item["item"]["item_id"]
+    assert item.display_name == tgtg_item["display_name"]
+    assert item.items_available == 0
+    assert item.pickupdate == "-"
+
+
+@responses.activate
+def test_get_item_uses_item_v9_endpoint(tgtg_item: dict):
+    responses.add(
+        responses.POST,
+        urljoin(BASE_URL, f"{API_ITEM_ENDPOINT}12345"),
+        json=tgtg_item,
+        status=200,
+    )
+    client = TgtgClient(
+        email="test@example.com",
+        access_token="at",
+        refresh_token="rt",
+        cookie=normalize_cookie("dd"),
+        user_agent="TGTG/test",
+    )
+    client.login = lambda: None  # type: ignore[method-assign]
+
+    item = client.get_item("12345")
+    assert item["item"]["item_id"] == tgtg_item["item"]["item_id"]
 
 
 @pytest.mark.tgtg_api
