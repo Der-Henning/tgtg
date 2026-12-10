@@ -303,10 +303,9 @@ def test_get_favorites_handles_exact_page_boundary_and_empty_result(tgtg_item: d
 
 @responses.activate
 def test_get_favorites_handles_out_of_sales_window_item_payload(tgtg_item: dict):
-    out_of_window = {
-        k: v
-        for k, v in tgtg_item.items()
-        if k not in {"pickup_interval", "purchase_end", "collection_info", "food_handling_instructions"}
+    out_of_window = {k: v for k, v in tgtg_item.items() if k not in {"pickup_interval", "purchase_end"}}
+    out_of_window["item"] = {
+        k: v for k, v in tgtg_item["item"].items() if k not in {"collection_info", "food_handling_instructions"}
     }
     out_of_window["items_available"] = 0
     out_of_window["item_card"] = {}
@@ -332,6 +331,27 @@ def test_get_favorites_handles_out_of_sales_window_item_payload(tgtg_item: dict)
     assert item.display_name == tgtg_item["display_name"]
     assert item.items_available == 0
     assert item.pickupdate == "-"
+
+
+@responses.activate
+def test_get_item_uses_item_v9_endpoint(tgtg_item: dict):
+    responses.add(
+        responses.POST,
+        urljoin(BASE_URL, f"{API_ITEM_ENDPOINT}12345"),
+        json=tgtg_item,
+        status=200,
+    )
+    client = TgtgClient(
+        email="test@example.com",
+        access_token="at",
+        refresh_token="rt",
+        cookie=normalize_cookie("dd"),
+        user_agent="TGTG/test",
+    )
+    client.login = lambda: None  # type: ignore[method-assign]
+
+    item = client.get_item("12345")
+    assert item["item"]["item_id"] == tgtg_item["item"]["item_id"]
 
 
 @pytest.mark.tgtg_api
